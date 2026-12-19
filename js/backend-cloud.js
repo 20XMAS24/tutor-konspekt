@@ -2,7 +2,7 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 const base = SUPABASE_URL.replace(/\/+$/, '');
-const KEY = 'konspekt.session';
+const KEY = 'konspekt.session', CACHE = 'konspekt.cache';
 const RU = {
   invalid_credentials: 'Неверная почта или пароль.', email_not_confirmed: 'Сначала подтвердите почту по ссылке из письма.',
   user_already_exists: 'Такой аккаунт уже есть. Войдите с паролем.', weak_password: 'Пароль слишком простой.',
@@ -19,7 +19,7 @@ function save(s) {
     expires_at: s.expires_at || Math.floor(Date.now() / 1000) + Number(s.expires_in),
     user: { id: s.user.id, email: s.user.email },
   };
-  if (session) localStorage.setItem(KEY, JSON.stringify(session)); else localStorage.removeItem(KEY);
+  if (session) localStorage.setItem(KEY, JSON.stringify(session)); else { localStorage.removeItem(KEY); localStorage.removeItem(CACHE); }
 }
 async function call(path, { method = 'GET', body, token: t, headers = {} } = {}) {
   let r;
@@ -31,6 +31,7 @@ async function call(path, { method = 'GET', body, token: t, headers = {} } = {})
   } catch { throw Error('Нет связи с базой. Проверьте интернет или попробуйте другую сеть: Wi-Fi вместо мобильной или наоборот.'); }
   let data = null;
   try { data = JSON.parse(await r.text()); } catch { /* пустой ответ */ }
+  if (r.status === 401 && path.startsWith('/rest/')) { save(null); throw authError('Сессия закончилась, войдите заново.'); }
   if (!r.ok) throw Object.assign(Error(RU[data?.error_code] || data?.msg || data?.message || `Ошибка базы (${r.status}).`), { status: r.status });
   return data;
 }
@@ -87,6 +88,14 @@ export async function load() {
     if (rows.length < size) return db;
   }
 }
+// Копия на устройстве живёт до выхода из аккаунта.
+export function cached() {
+  try { const c = JSON.parse(localStorage.getItem(CACHE)); return c && c.uid === session?.user.id ? c.db : null; } catch { return null; }
+}
+export function remember(db) {
+  if (!session) return;
+  try { localStorage.setItem(CACHE, JSON.stringify({ uid: session.user.id, db })); } catch { localStorage.removeItem(CACHE); }
+}
 export async function write(ops) {
   const t = await token();
   const rows = ops.flatMap(o => (o.put || []).map(data => ({ user_id: session.user.id, collection: o.coll, id: data.id, data, updated_at: new Date().toISOString() })));
@@ -103,6 +112,6 @@ export async function changePassword(oldPw, newPw) {
 export function onRemoteChange(fn) {
   let last = Date.now();
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && Date.now() - last > 60000) { last = Date.now(); fn(); }
+    if (!document.hidden && Date.now() - last > 15000) { last = Date.now(); fn(); }
   });
 }

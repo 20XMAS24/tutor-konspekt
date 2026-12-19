@@ -1,5 +1,5 @@
 import { $, toast, modal, closeModal, download, plural } from './ui.js';
-import { db, backend, load, clear, write, put, saveSettings } from './store.js';
+import { db, backend, load, loadCached, clear, write, put, saveSettings } from './store.js';
 import * as L from './logic.js';
 import * as V from './views.js';
 
@@ -21,14 +21,24 @@ function theme() {
   const t = db?.settings.theme || localStorage.getItem('konspekt.theme') || 'auto';
   localStorage.setItem('konspekt.theme', t);
   if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = bg; });
 }
 async function enter() { await load(); theme(); render(); checkReminders(); }
+// Обновление в фоне: не трогаем экран, если на нём что-то вводят.
+async function sync() {
+  try {
+    await load(); theme();
+    if (!$('#dlg').open && !$('[data-form="settings"]') && document.activeElement?.tagName !== 'INPUT') render();
+    checkReminders();
+  } catch (e) { if (e.auth) fail(e); else toast('Нет связи. Показаны сохранённые данные, изменения пока не сохранятся.', 'bad'); }
+}
 function leave(message) { clear(); closeModal(); history.replaceState(null, '', location.pathname); ui.tab = 'in'; ui.q = ''; render(); if (message) toast(message, 'bad'); }
 function fail(e, form) {
   console.error(e);
   if (e.auth) return leave(e.message);
   const box = form && $('.error', form);
-  if (box) box.textContent = e.message; else toast(e.message || 'Не получилось. Попробуйте ещё раз.', 'bad');
+  if (box) { box.textContent = e.message; box.scrollIntoView({ block: 'center' }); } else toast(e.message || 'Не получилось. Попробуйте ещё раз.', 'bad');
 }
 const saved = text => { closeModal(); render(); if (text) toast(text); };
 
@@ -215,6 +225,18 @@ document.addEventListener('drop', async e => {
   try { await put('lessons', moved); render(); toast(`Перенесён на ${L.ruDate(moved.date)}, ${moved.time}.`); } catch (err) { fail(err); }
 });
 
+// Листание дней пальцем в расписании
+let touch = null;
+document.addEventListener('touchstart', e => { touch = e.touches.length === 1 && e.target.closest('.agenda') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+document.addEventListener('touchend', e => {
+  if (!touch) return;
+  const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y;
+  touch = null;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 2) return;
+  ui.day = L.addDays(ui.day, dx < 0 ? 1 : -1); ui.week = L.monday(ui.day);
+  render();
+}, { passive: true });
+
 // ---------- Напоминания ----------
 const FIRED = 'konspekt.fired';
 let audio;
@@ -231,7 +253,7 @@ async function notify(title, body, tag) {
   toast(`${title}. ${body}`, 'remind');
   if (db.settings.sound) beep();
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.showNotification(title, { body, tag, icon: 'icon.svg' }); else new Notification(title, { body, tag }); } catch (e) { console.error(e); }
+  try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.showNotification(title, { body, tag, icon: 'icon-192.png' }); else new Notification(title, { body, tag }); } catch (e) { console.error(e); }
 }
 function checkReminders() {
   if (!db) return;
@@ -254,12 +276,14 @@ backend.onRemoteChange(async () => {
   if (!db) return;
   try {
     if (!await backend.resume()) return leave();
-    await load(); theme();
-    if (!$('#dlg').open && !$('[data-form="settings"]')) render();
+    await sync();
   } catch (e) { fail(e); }
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(console.error);
 theme();
 try {
-  if (await backend.resume()) { await enter(); await firstName(); if (backend.recovery) modal('Новый пароль', V.passwordForm(true)); } else render();
+  if (await backend.resume()) {
+    if (!backend.recovery && loadCached()) { theme(); render(); checkReminders(); await sync(); } else await enter();
+    if (db) await firstName(); if (backend.recovery) modal('Новый пароль', V.passwordForm(true));
+  } else render();
 } catch (e) { render(); fail(e); }
