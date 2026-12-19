@@ -1,5 +1,5 @@
 import { html, money, plural } from './ui.js';
-import { db, backend } from './store.js';
+import { db, backend, old } from './store.js';
 import * as L from './logic.js';
 
 export const COLORS = ['#2743b3', '#b3304a', '#12775a', '#9a5b00', '#7a3ea8', '#0b7285', '#a23a78', '#55606e'];
@@ -35,7 +35,8 @@ export function auth(tab) {
     </form>
     <button class="link" data-act="auth-tab" data-arg="${up || rec ? 'in' : 'up'}">${up || rec ? 'У меня есть аккаунт' : 'Создать аккаунт'}</button>
     ${cloud && !up && !rec && html`<button class="link" data-act="auth-tab" data-arg="recover">Забыли пароль?</button>`}
-    ${!cloud && html`<p class="note">Данные хранятся зашифрованными в этом браузере и не видны на других устройствах. Забытый пароль восстановить нельзя.</p>`}
+    ${old && html`<p class="note"><b>Это старая база этого браузера.</b> Она нужна только для того, чтобы скачать копию. <a href="./">Перейти к обычному входу</a></p>`}
+    ${!cloud && !old && html`<p class="note">Данные хранятся зашифрованными в этом браузере и не видны на других устройствах. Забытый пароль восстановить нельзя.</p>`}
   </section></main>`;
 }
 

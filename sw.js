@@ -1,15 +1,16 @@
 // Открывает сайт без сети и показывает уведомления. Данные учеников сюда не попадают.
-const CACHE = 'konspekt-v2';
+const CACHE = 'konspekt-v3';
 const SHELL = ['./', 'css/style.css', 'icon.svg', 'manifest.webmanifest', 'js/app.js', 'js/views.js', 'js/logic.js', 'js/ui.js', 'js/store.js', 'js/backend-local.js', 'js/backend-cloud.js', 'js/config.js'];
 
-self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(ks => Promise.all(ks.filter(k => k.startsWith('konspekt-') && k !== CACHE).map(k => caches.delete(k))))
   .then(() => self.clients.claim())));
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
-  e.respondWith(fetch(e.request).then(r => {
+  // no-cache: после обновления сайта не остаётся старых файлов из кэша браузера.
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
     if (r.ok) { const copy = r.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, copy))); }
     return r;
   }).catch(async () => (await caches.match(e.request, { ignoreSearch: true })) || Response.error()));

@@ -28,7 +28,7 @@ async function call(path, { method = 'GET', body, token: t, headers = {} } = {})
       method, body: body && JSON.stringify(body),
       headers: { apikey: SUPABASE_KEY, ...(t && { authorization: 'Bearer ' + t }), ...(body && { 'content-type': 'application/json' }), ...headers },
     });
-  } catch { throw Error('Нет связи с базой. Проверьте интернет.'); }
+  } catch { throw Error('Нет связи с базой. Проверьте интернет или попробуйте другую сеть: Wi-Fi вместо мобильной или наоборот.'); }
   let data = null;
   try { data = JSON.parse(await r.text()); } catch { /* пустой ответ */ }
   if (!r.ok) throw Object.assign(Error(RU[data?.error_code] || data?.msg || data?.message || `Ошибка базы (${r.status}).`), { status: r.status });
@@ -67,6 +67,8 @@ export async function resume() {
 }
 export async function signUp(mail, password) {
   const r = await call('/auth/v1/signup?redirect_to=' + encodeURIComponent(home()), { method: 'POST', body: { email: mail, password } });
+  // Для занятой почты Supabase отвечает «успехом» без identities и письма не шлёт.
+  if (r.identities?.length === 0) throw Error(RU.user_already_exists);
   if (!r.access_token) return false; // нужно подтвердить почту
   save(r);
   return true;

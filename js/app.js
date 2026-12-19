@@ -258,7 +258,7 @@ backend.onRemoteChange(async () => {
     if (!$('#dlg').open && !$('[data-form="settings"]')) render();
   } catch (e) { fail(e); }
 });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(console.error);
 theme();
 try {
   if (await backend.resume()) { await enter(); await firstName(); if (backend.recovery) modal('Новый пароль', V.passwordForm(true)); } else render();

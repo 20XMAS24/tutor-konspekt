@@ -4,7 +4,7 @@ import * as cloud from './backend-cloud.js';
 import { DEFAULTS } from './logic.js';
 
 // ?local открывает прежнюю базу этого браузера, чтобы скачать из неё копию.
-const old = new URLSearchParams(location.search).has('local');
+export const old = new URLSearchParams(location.search).has('local');
 export const backend = !old && SUPABASE_URL && SUPABASE_KEY ? cloud : local;
 export let db = null;
 export async function load() {
