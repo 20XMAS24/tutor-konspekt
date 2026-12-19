@@ -1,5 +1,5 @@
 // Открывает сайт без сети и показывает уведомления. Данные учеников сюда не попадают.
-const CACHE = 'konspekt-v1';
+const CACHE = 'konspekt-v2';
 const SHELL = ['./', 'css/style.css', 'icon.svg', 'manifest.webmanifest', 'js/app.js', 'js/views.js', 'js/logic.js', 'js/ui.js', 'js/store.js', 'js/backend-local.js', 'js/backend-cloud.js', 'js/config.js'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
