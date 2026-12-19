@@ -1,5 +1,5 @@
 // Чистая логика без браузера: даты, деньги, рекомендации, напоминания.
-export const DEFAULTS = { id: 'main', name: '', subject: '', bio: '', rate: 1500, duration: 60, dayStart: 9, dayEnd: 21, chargeNoShow: false, theme: 'auto', remind: true, remindMinutes: [60, 10], sound: true };
+export const DEFAULTS = { id: 'main', name: '', subject: '', bio: '', rate: 1500, duration: 60, dayStart: 9, dayEnd: 21, chargeNoShow: false, theme: 'auto', design: 'tetrad', remind: true, remindMinutes: [60, 10], sound: true };
 export const STATUS = { planned: 'Запланирован', done: 'Проведён', canceled: 'Отменён', noshow: 'Неявка' };
 
 const pad = n => String(n).padStart(2, '0');
@@ -16,6 +16,19 @@ export const byTime = (a, b) => (a.date + a.time).localeCompare(b.date + b.time)
 export const daysBetween = (a, b) => Math.round((day(b) - day(a)) / 864e5);
 export const ruDate = s => day(s).toLocaleDateString('ru-RU');
 export const names = (db, l) => l.studentIds.map(id => db.students.find(s => s.id === id)?.name).filter(Boolean).join(', ') || 'Без ученика';
+
+// Длительность словами: 24 мин, 2 ч 30 мин, 3 дн
+export const span = m => m < 60 ? `${m} мин` : m < 1440 ? `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ''}` : `${Math.round(m / 1440)} дн`;
+// Окна между уроками дня, в минутах от полуночи.
+export function gaps(ls) {
+  const out = []; let end = null;
+  for (const l of [...ls].sort(byTime)) {
+    const a = mins(l.time);
+    if (end !== null && a > end) out.push([end, a]);
+    end = Math.max(end ?? 0, a + l.duration);
+  }
+  return out;
+}
 
 export const conflicts = (db, l) => db.lessons.filter(x => x.id !== l.id && x.date === l.date && x.status !== 'canceled'
   && mins(x.time) < mins(l.time) + l.duration && mins(l.time) < mins(x.time) + x.duration);

@@ -5,24 +5,27 @@ import * as V from './views.js';
 
 const uid = () => crypto.randomUUID();
 const today = () => L.ymd(new Date());
-const ui = { week: L.monday(today()), day: today(), q: '', archived: false, month: today().slice(0, 7), tab: 'in' };
+const ui = { week: L.monday(today()), day: today(), q: '', archived: false, month: today().slice(0, 7), tab: 'in', view: localStorage.getItem('konspekt.view') === 'day' ? 'day' : 'week' };
 const find = (coll, id) => db[coll].find(x => x.id === id);
 
 // ---------- Экран ----------
 function render() {
-  if (!db) { $('#app').innerHTML = V.auth(ui.tab); return; }
+  if (!db) { $('#app').innerHTML = V.auth(ui.tab); bar(); return; }
   const [page, id] = location.hash.replace(/^#\/?/, '').split('/');
   const views = { today: V.today, schedule: () => V.schedule(ui), students: () => id ? V.student(id) : V.students(ui), finance: () => V.finance(ui), recs: V.recs, settings: V.settings };
   const name = Object.hasOwn(views, page) ? page : 'today';
   $('#app').innerHTML = V.shell(name, views[name]());
   document.title = V.NAV.find(n => n[0] === name)[1] + ' – Конспект';
+  bar();
+}
+// Полоса состояния телефона – в цвет верха страницы.
+function bar() {
+  const color = getComputedStyle($('#app').firstElementChild.nextElementSibling || $('#app').firstElementChild).getPropertyValue('--bar').trim();
+  document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = color; });
 }
 function theme() {
-  const t = db?.settings.theme || localStorage.getItem('konspekt.theme') || 'auto';
-  localStorage.setItem('konspekt.theme', t);
-  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
-  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-  document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = bg; });
+  if (db) for (const k of ['theme', 'design']) localStorage.setItem('konspekt.' + k, db.settings[k] || L.DEFAULTS[k]);
+  applyTheme();
 }
 async function enter() { await load(); theme(); render(); checkReminders(); }
 // Обновление в фоне: не трогаем экран, если на нём что-то вводят.
@@ -58,6 +61,8 @@ const actions = {
   signout: async () => { await backend.signOut(); leave(); },
   week: a => { const n = Number(a); ui.week = n ? L.addDays(ui.week, n) : L.monday(today()); ui.day = n ? L.addDays(ui.day, n) : today(); render(); },
   day: a => { ui.day = a; render(); },
+  'day-open': a => { ui.day = a; actions.view('day'); },
+  view: a => { ui.view = a; localStorage.setItem('konspekt.view', a); render(); },
   month: a => { const d = L.day(ui.month + '-01'); d.setMonth(d.getMonth() + Number(a)); ui.month = L.ymd(d).slice(0, 7); render(); },
   'archive-tab': () => { ui.archived = !ui.archived; render(); },
 
@@ -74,6 +79,7 @@ const actions = {
   },
 
   'lesson-new': () => openLesson({ date: location.hash.startsWith('#/schedule') ? ui.day : today() }),
+  'lesson-at': a => { const [date, time] = a.split('|'); openLesson({ date, time }); },
   'lesson-for': a => { const [sid, ...t] = a.split('|'); openLesson({ studentIds: [sid], topic: t.join('|') }); },
   lesson: a => modal('Урок', V.lessonForm(find('lessons', a))),
   'lesson-done': async a => { const l = find('lessons', a); await put('lessons', L.applyCharges(db, { ...l, status: 'done' }, l)); render(); toast('Урок проведён, оплата списана с баланса.'); },
@@ -147,7 +153,7 @@ const forms = {
   pay: async f => { await put('payments', { id: uid(), studentId: f.get('studentId'), amount: Number(f.get('amount')), date: f.get('date'), note: text(f, 'note') }); saved('Оплата внесена.'); },
   password: async f => { await backend.changePassword(f.get('old'), f.get('new')); saved('Пароль изменён.'); },
   settings: async f => {
-    const s = { rate: Number(f.get('rate')), duration: Number(f.get('duration')), dayStart: Number(f.get('dayStart')), dayEnd: Number(f.get('dayEnd')), theme: f.get('theme') };
+    const s = { rate: Number(f.get('rate')), duration: Number(f.get('duration')), dayStart: Number(f.get('dayStart')), dayEnd: Number(f.get('dayEnd')) };
     for (const k of ['name', 'subject', 'bio']) s[k] = text(f, k);
     for (const k of ['chargeNoShow', 'remind', 'sound']) s[k] = f.has(k);
     s.remindMinutes = [...new Set([...f.getAll('remindMinutes'), f.get('customMinutes')].map(Number).filter(Boolean))].sort((a, b) => b - a);
@@ -192,6 +198,12 @@ document.addEventListener('input', e => {
   if (pay && ['count', 'studentId'].includes(e.target.name) && pay.count.value) pay.amount.value = pay.count.value * find('students', pay.studentId.value).rate;
 });
 document.addEventListener('change', async e => {
+  // Дизайн и тема применяются сразу, остальные поля настроек при этом не сбрасываются.
+  if (['design', 'theme'].includes(e.target.name) && e.target.closest('[data-form="settings"]')) {
+    const k = e.target.name, old = db.settings[k];
+    try { await saveSettings({ [k]: e.target.value }); } catch (err) { fail(err); if (!db) return; const f = $('[data-form="settings"]'); if (f) f.elements[k].value = old; }
+    theme(); bar(); return;
+  }
   if (e.target.id !== 'import' || !e.target.files[0]) return;
   try {
     let data;
@@ -227,13 +239,13 @@ document.addEventListener('drop', async e => {
 
 // Листание дней пальцем в расписании
 let touch = null;
-document.addEventListener('touchstart', e => { touch = e.touches.length === 1 && e.target.closest('.agenda') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+document.addEventListener('touchstart', e => { touch = e.touches.length === 1 && e.target.closest('[data-swipe]') ? { n: Number(e.target.closest('[data-swipe]').dataset.swipe), x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
 document.addEventListener('touchend', e => {
   if (!touch) return;
-  const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y;
+  const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y, n = touch.n;
   touch = null;
   if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 2) return;
-  ui.day = L.addDays(ui.day, dx < 0 ? 1 : -1); ui.week = L.monday(ui.day);
+  ui.day = L.addDays(ui.day, dx < 0 ? n : -n); ui.week = L.monday(ui.day);
   render();
 }, { passive: true });
 
@@ -267,8 +279,17 @@ function checkReminders() {
     notify(`Урок через ${wait}`, `${L.names(db, d.lesson)}, ${d.lesson.time}${d.lesson.topic ? `. ${d.lesson.topic}` : ''}`, d.lesson.id);
   }
 }
-setInterval(checkReminders, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
+// Отсчёт до урока и линия «сейчас» обновляются раз в минуту, если человек ничего не делает на экране.
+let minute = 0;
+function tick() {
+  checkReminders();
+  const m = Math.floor(Date.now() / 60000);
+  if (!db || m === minute || drag || touch || $('#dlg').open || document.activeElement !== document.body || !$('[data-live]')) return;
+  minute = m; render();
+}
+setInterval(tick, 15000);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); bar(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 
 // ---------- Запуск ----------
 addEventListener('hashchange', () => { if (db) { closeModal(); render(); scrollTo(0, 0); } });
